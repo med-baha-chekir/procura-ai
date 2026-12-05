@@ -25,9 +25,10 @@ RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
     && node --version && npm --version
 
-# Client Docker + plugin buildx (DOCKER_BUILDKIT=1)
+# Client Docker + plugins buildx (DOCKER_BUILDKIT=1) et compose (déploiement staging)
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=dockercli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
+COPY --from=dockercli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
 
 # sonar-scanner (archive officielle SonarSource, JRE inclus)
 RUN curl -fsSL -o /tmp/scanner.zip \

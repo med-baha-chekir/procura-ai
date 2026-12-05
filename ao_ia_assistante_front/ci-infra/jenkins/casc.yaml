@@ -34,6 +34,12 @@ credentials:
               id: "sonarqube-token"
               description: "Jeton d'analyse SonarQube (généré par sonar-init)"
               secret: "${readFile:/run/sonar/sonar-token}"
+          - file:
+              scope: GLOBAL
+              id: "staging-env"
+              description: "Variables et secrets de l'environnement staging (ci-infra/staging.env)"
+              fileName: "staging.env"
+              secretBytes: "${readFileBase64:/run/staging/staging.env}"
           - usernamePassword:
               scope: GLOBAL
               id: "git-credentials"

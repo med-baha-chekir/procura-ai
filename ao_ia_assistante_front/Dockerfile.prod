@@ -1,0 +1,22 @@
+# Image de PRODUCTION du frontend : build Vite puis fichiers statiques servis par nginx.
+# (Le Dockerfile voisin reste celui du développement : serveur Vite avec rechargement à chaud.)
+#
+#   docker build -f Dockerfile.prod -t procura-frontend .
+#   docker run -p 8088:80 -e BACKEND_UPSTREAM=backend_app:5000 --network app_network procura-frontend
+
+# ── Étape 1 : compilation ───────────────────────────────────────────────────
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY . .
+RUN npm run build
+
+# ── Étape 2 : service des fichiers statiques ───────────────────────────────
+FROM nginx:1.27-alpine
+# Hôte:port du backend vers lequel nginx relaie /api (substitué au démarrage du conteneur).
+ENV BACKEND_UPSTREAM=backend:5000
+COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /app/dist /usr/share/nginx/html
+EXPOSE 80
+HEALTHCHECK --interval=10s --timeout=3s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1/ || exit 1

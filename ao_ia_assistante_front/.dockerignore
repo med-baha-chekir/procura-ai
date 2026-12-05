@@ -5,3 +5,8 @@ dist
 .env
 .gitignore
 README.md
+coverage
+reports
+ci-infra
+.scannerwork
+sonar-project.properties
