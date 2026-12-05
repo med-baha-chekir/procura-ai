@@ -1,0 +1,12 @@
+node_modules
+.vite
+build
+dist
+.env
+.gitignore
+README.md
+coverage
+reports
+ci-infra
+.scannerwork
+sonar-project.properties

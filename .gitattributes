@@ -1,0 +1,9 @@
+* text=auto
+# Fichiers binaires : jamais de conversion de fins de ligne.
+*.pdf  binary
+*.docx binary
+*.png  binary
+*.jpg  binary
+*.ico  binary
+# Scripts exécutés dans des conteneurs Linux : toujours LF.
+*.sh   text eol=lf

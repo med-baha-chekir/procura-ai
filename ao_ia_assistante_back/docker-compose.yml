@@ -1,0 +1,119 @@
+services:
+  backend:
+    mem_limit: ${BACKEND_MEM_LIMIT:-3g}
+    cpus: ${BACKEND_CPUS:-2}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: backend_app
+    ports:
+      - "${EXTERNAL_PORT:-5000}:${BACKEND_PORT:-5000}"
+    volumes:
+      - .:/app
+      - hf_cache:/root/.cache
+      - fastembed_cache:/tmp/fastembed_cache
+    env_file:
+      - .env
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+      - PYTHONUNBUFFERED=1
+      - HF_HOME=/root/.cache
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      qdrant:
+        condition: service_started
+      ollama:
+        condition: service_started
+    networks:
+      - app_network
+    restart: unless-stopped
+
+  postgres:
+    mem_limit: ${POSTGRES_MEM_LIMIT:-512m}
+    cpus: ${POSTGRES_CPUS:-0.5}
+    image: postgres:16-alpine
+    container_name: procura-postgres
+    ports:
+      - "${POSTGRES_EXTERNAL_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-procura}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-procura_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-procura_db}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-procura} -d ${POSTGRES_DB:-procura_db}"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    networks:
+      - app_network
+    restart: unless-stopped
+
+  minio:
+    mem_limit: ${MINIO_MEM_LIMIT:-512m}
+    cpus: ${MINIO_CPUS:-0.5}
+    image: minio/minio:latest
+    container_name: procura-minio
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-procura_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-procura_minio_secret}
+    command: server /data --console-address ":9001"
+    networks:
+      - app_network
+    restart: unless-stopped
+
+  qdrant:
+    mem_limit: ${QDRANT_MEM_LIMIT:-1.5g}
+    cpus: ${QDRANT_CPUS:-1}
+    image: qdrant/qdrant:latest
+    container_name: procura-qdrant
+    ports:
+      - "${QDRANT_EXTERNAL_PORT:-6333}:6333"
+      - "${QDRANT_GRPC_PORT:-6334}:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - app_network
+    restart: unless-stopped
+
+  ollama:
+      image: ollama/ollama:latest
+      container_name: procura-ollama
+      ports:
+        - "11434:11434"
+      volumes:
+        - ollama_data:/root/.ollama
+      deploy:
+        resources:
+          reservations:
+            devices:
+              - driver: nvidia
+                count: 1
+                capabilities: [gpu]
+      networks:
+        - app_network
+      restart: unless-stopped
+
+volumes:
+  postgres_data:
+  minio_data:
+  qdrant_data:
+  hf_cache:
+  fastembed_cache:
+  ollama_data:
+
+networks:
+  app_network:
+    external: true
+    name: app_network

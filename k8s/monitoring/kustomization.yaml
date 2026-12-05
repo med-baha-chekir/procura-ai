@@ -1,0 +1,21 @@
+# kubectl apply -k k8s/monitoring   (le Secret grafana-admin est créé par k8s/bootstrap.sh)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - namespace.yaml
+  - prometheus.yaml
+  - grafana.yaml
+# Fichiers de configuration Grafana -> ConfigMaps (suffixe de hachage : Grafana redémarre
+# automatiquement quand un tableau de bord change).
+configMapGenerator:
+  - name: grafana-datasources
+    files:
+      - grafana/datasource.yaml
+  - name: grafana-dashboards-provider
+    files:
+      - grafana/dashboards-provider.yaml
+  - name: grafana-dashboards
+    files:
+      - grafana/procura-app.json
+      - grafana/procura-cicd.json

@@ -1,0 +1,199 @@
+// Pipeline CI du backend Procura (FastAPI).
+// Infrastructure : ao_ia_assistante_front/ci-infra (Jenkins + SonarQube + registre, voir son README).
+// CI sur toutes les branches ; sur develop/main l'image est publiée dans le registre,
+// develop est déployée automatiquement sur l'environnement staging (deploy/), et main sur le
+// cluster Kubernetes de « production » (k8s/).
+//
+// Le lint et les tests tournent DANS l'image Docker du backend : mêmes dépendances qu'en
+// production (PyTorch CPU, Docling...), aucune installation Python sur l'agent Jenkins, et le
+// cache de build Docker évite de tout réinstaller à chaque exécution.
+
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+        timeout(time: 60, unit: 'MINUTES')
+    }
+
+    environment {
+        PROJECT_DIR      = 'ao_ia_assistante_back'   // dossier du backend dans le dépôt
+        IMAGE            = 'procura-backend'
+        CI_TAG           = "ci-${env.BUILD_TAG}".replaceAll('[^A-Za-z0-9_.-]', '-').toLowerCase()
+        TEST_CONTAINER   = "procura-tests-${env.BUILD_TAG}".replaceAll('[^A-Za-z0-9_.-]', '-').toLowerCase()
+        SONARQUBE_SERVER = 'SonarQube'               // nom du serveur déclaré dans Jenkins (casc.yaml)
+        // Publication / déploiement. REGISTRY (localhost:5001) est fourni par le conteneur Jenkins.
+        RELEASE_TAG      = "${env.BRANCH_NAME}-${env.BUILD_NUMBER}".replaceAll('[^A-Za-z0-9_.-]', '-')
+        BRANCH_TAG       = "${env.BRANCH_NAME}".replaceAll('[^A-Za-z0-9_.-]', '-')
+        STAGING_COMPOSE  = 'deploy/docker-compose.staging.yml'
+        K8S_REGISTRY     = 'host.minikube.internal:5001'   // même registre, vu depuis le cluster minikube
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Build image') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    sh 'DOCKER_BUILDKIT=1 docker build -t "$IMAGE:$CI_TAG" .'
+                }
+            }
+        }
+
+        stage('Lint et Type Check') {
+            steps {
+                // Non bloquants (--exit-zero / || true), comme dans la version d'origine.
+                sh '''
+                    docker run --rm "$IMAGE:$CI_TAG" sh -c "
+                        pip install -q --root-user-action=ignore flake8 mypy &&
+                        flake8 . --max-line-length=120 --exclude=.venv --ignore=W292,W291,E303,F541,W293 --exit-zero &&
+                        (mypy . --ignore-missing-imports --exclude .venv || true)
+                    "
+                '''
+            }
+        }
+
+        stage('Tests') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    sh '''
+                        docker rm -f "$TEST_CONTAINER" > /dev/null 2>&1 || true
+                        set +e
+                        docker run --name "$TEST_CONTAINER" "$IMAGE:$CI_TAG" sh -c "
+                            mkdir -p reports &&
+                            pytest tests/ -v -p no:cacheprovider --tb=short \
+                                --junitxml=reports/junit.xml \
+                                --cov=. --cov-report=xml:reports/coverage.xml --cov-report=term-missing
+                        "
+                        status=$?
+                        set -e
+                        rm -rf reports
+                        docker cp "$TEST_CONTAINER:/app/reports" ./reports || true
+                        docker rm -f "$TEST_CONTAINER" > /dev/null 2>&1 || true
+                        # Le rapport de couverture référence /app (dossier dans l'image) :
+                        # on le ramène au dossier du workspace pour que SonarQube retrouve les fichiers.
+                        [ -f reports/coverage.xml ] && sed -i "s#<source>/app</source>#<source>$PWD</source>#" reports/coverage.xml
+                        exit $status
+                    '''
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: "${env.PROJECT_DIR}/reports/junit.xml"
+                }
+            }
+        }
+
+        stage('SonarQube Analysis') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    withSonarQubeEnv("${SONARQUBE_SERVER}") {
+                        // SONAR_HOST_URL et SONAR_AUTH_TOKEN sont fournis par withSonarQubeEnv.
+                        sh '''
+                            cp sonar-project.properties.example sonar-project.properties
+                            sonar-scanner -Dsonar.host.url="$SONAR_HOST_URL" -Dsonar.token="$SONAR_AUTH_TOKEN"
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                // SonarQube prévient Jenkins par webhook à la fin de l'analyse (déclaré par sonar-init).
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        stage('Publish image') {
+            when {
+                anyOf { branch 'main'; branch 'master'; branch 'develop' }
+            }
+            steps {
+                // Deux étiquettes : une immuable (branche-numéro de build, celle qu'on déploie)
+                // et une mobile (nom de la branche = dernière version publiée).
+                sh '''
+                    docker tag "$IMAGE:$CI_TAG" "$REGISTRY/$IMAGE:$RELEASE_TAG"
+                    docker tag "$IMAGE:$CI_TAG" "$REGISTRY/$IMAGE:$BRANCH_TAG"
+                    docker push "$REGISTRY/$IMAGE:$RELEASE_TAG"
+                    docker push "$REGISTRY/$IMAGE:$BRANCH_TAG"
+                '''
+                echo "Image publiée : ${env.REGISTRY}/${env.IMAGE}:${env.RELEASE_TAG}"
+            }
+        }
+
+        stage('Deploy staging') {
+            when { branch 'develop' }
+            steps {
+                // Le déploiement tire l'image depuis le registre puis attend que le conteneur soit
+                // « healthy » (modèles chargés, Qdrant joignable) : un échec ici fait échouer le build.
+                withCredentials([file(credentialsId: 'staging-env', variable: 'STAGING_ENV_FILE')]) {
+                    sh '''
+                        docker rmi "$REGISTRY/$IMAGE:$RELEASE_TAG" > /dev/null
+                        export BACKEND_TAG="$RELEASE_TAG"
+                        docker compose -f "$STAGING_COMPOSE" up -d --no-deps --wait --wait-timeout 600 backend || {
+                            docker logs --tail 80 procura-staging-backend
+                            exit 1
+                        }
+                        docker compose -f "$STAGING_COMPOSE" ps backend
+                    '''
+                }
+                echo 'Backend staging : http://localhost:5050/api/docs'
+            }
+        }
+
+        stage('Deploy Kubernetes (production)') {
+            // main uniquement, et seulement si Jenkins est relié au cluster (docker-compose.k8s.yml).
+            when {
+                allOf {
+                    anyOf { branch 'main'; branch 'master' }
+                    expression { fileExists('/run/kube/config') }
+                }
+            }
+            environment { KUBECONFIG = '/run/kube/config' }
+            steps {
+                // Mise à jour progressive (le nouveau pod doit être prêt avant l'arrêt de l'ancien).
+                // Si la nouvelle version n'est jamais prête : retour automatique à la précédente.
+                sh '''
+                    kubectl -n procura set image deployment/procura-backend backend="$K8S_REGISTRY/$IMAGE:$RELEASE_TAG"
+                    kubectl -n procura annotate deployment/procura-backend --overwrite \
+                        kubernetes.io/change-cause="Jenkins $JOB_NAME #$BUILD_NUMBER ($RELEASE_TAG)"
+                    if ! kubectl -n procura rollout status deployment/procura-backend --timeout=12m; then
+                        kubectl -n procura get pods -l app=procura-backend
+                        echo "Échec du déploiement : retour à la version précédente."
+                        kubectl -n procura rollout undo deployment/procura-backend
+                        exit 1
+                    fi
+                    kubectl -n procura rollout history deployment/procura-backend | tail -5
+                '''
+                echo 'Production Kubernetes : http://localhost:30080 (API : http://localhost:30050/api/docs)'
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Pipeline terminé avec succès !'
+        }
+        failure {
+            echo 'Pipeline échoué — vérifiez les logs.'
+        }
+        always {
+            sh '''
+                docker rm -f "$TEST_CONTAINER" > /dev/null 2>&1 || true
+                docker rmi "$IMAGE:$CI_TAG" > /dev/null 2>&1 || true
+                docker image prune -f > /dev/null 2>&1 || true
+            '''
+            cleanWs()
+        }
+    }
+}

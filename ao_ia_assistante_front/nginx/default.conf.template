@@ -1,0 +1,48 @@
+# Modèle nginx : ${BACKEND_UPSTREAM} est remplacé au démarrage par l'image officielle nginx.
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    # Taille max d'un document déposé (aligné sur MAX_UPLOAD_SIZE_MB du backend).
+    client_max_body_size 50m;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+    # API : même rôle que le proxy de Vite en développement (pas de CORS côté navigateur).
+    # Résolution DNS à la volée : nginx démarre même si le backend n'est pas encore là.
+    # NGINX_LOCAL_RESOLVERS = serveur DNS du conteneur (Docker : 127.0.0.11, Kubernetes : kube-dns),
+    # renseigné au démarrage par l'image officielle (NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1).
+    location /api/ {
+        resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+        set $backend http://${BACKEND_UPSTREAM};
+        proxy_pass $backend;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # Chat en streaming (SSE) : pas de mise en tampon, réponses longues autorisées.
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 600s;
+    }
+
+    # Fichiers générés par Vite (noms avec empreinte) : cache long.
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    # Application monopage : toute autre URL renvoie index.html.
+    location / {
+        add_header Cache-Control "no-cache";
+        try_files $uri $uri/ /index.html;
+    }
+}

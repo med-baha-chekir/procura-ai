@@ -1,0 +1,186 @@
+/* src/index.css — Tailwind v4 + design tokens Procura Enterprise */
+
+@import "tailwindcss";
+
+@theme {
+  /* ── Couleurs : Enterprise Navy ─────────────────────────────── */
+  --color-primary:             #1e3a5f;
+  --color-primary-dark:        #022448;
+  --color-primary-light:       #adc8f5;
+  --color-on-primary:          #ffffff;
+
+  --color-success:             #10b981;
+  --color-danger:              #ef4444;
+
+  --color-background:          #f9fafb;
+  --color-surface:             #ffffff;
+  --color-surface-hover:       #f3f4f6;
+
+  /* Fonds "tint" opaques (équivalent visuel des anciens rgba(...,0.1) sur fond blanc) */
+  --color-success-tint:        #e6f1ed;
+  --color-danger-tint:         #f8e8e8;
+
+  --color-on-surface:          #191c1d;
+  --color-on-surface-variant:  #43474e;
+  --color-border:              #e5e7eb;
+  --color-outline:             #74777f;
+
+  /* ── Typographie : Inter ────────────────────────────────────── */
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  /* ── Rayons ─────────────────────────────────────────────────── */
+  --radius-sm:      0.125rem;
+  --radius-DEFAULT: 0.25rem;
+  --radius-lg:      0.5rem;
+  --radius-full:    9999px;
+
+  /* ── Ombres ─────────────────────────────────────────────────── */
+  --shadow-surface: 0px 1px 3px rgba(0,0,0,0.05), 0px 10px 15px -5px rgba(0,0,0,0.02);
+  --shadow-overlay: 0px 8px 24px rgba(30,58,95,0.12);
+
+  /* ── Layout ─────────────────────────────────────────────────── */
+  --spacing-sidebar:    280px;
+  --spacing-container: 1440px;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    background-color: var(--color-background);
+    color: var(--color-on-surface);
+    line-height: 1.5;
+  }
+}
+
+/* ── Composants partagés ────────────────────────────────────────
+   Utilisés dans plusieurs composants React.
+   Les utilitaires Tailwind dans le JSX restent prioritaires
+   grâce à la cascade CSS (@layer utilities > @layer components).
+   ────────────────────────────────────────────────────────────── */
+@layer components {
+
+  /* Boutons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    font-weight: 600;
+    border-radius: var(--radius-DEFAULT);
+    border: none;
+    padding: 8px 14px;
+    cursor: pointer;
+    transition: opacity 0.15s ease;
+  }
+  .btn:hover { opacity: 0.9; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .btn--success   { background-color: #006c49; color: #ffffff; }
+  .btn--primary   { background-color: var(--color-primary-dark); color: #ffffff; }
+  .btn--danger    { background-color: #ba1a1a; color: #ffffff; }
+  .btn--secondary {
+    background-color: transparent;
+    border: 1px solid var(--color-primary-dark);
+    color: var(--color-primary-dark);
+  }
+
+  /* Badges */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 10px;
+    border-radius: var(--radius-full);
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-family: var(--font-sans);
+  }
+  .badge--actif    { background-color: var(--color-success-tint); color: #006c49; }
+  .badge--en-cours { background-color: #e7e8e9; color: var(--color-on-surface-variant); }
+  .badge--archive  { background-color: var(--color-danger-tint); color: #ba1a1a; }
+
+  /* Statut d'indexation RAG d'un document */
+  .badge--pending      { background-color: #e7e8e9; color: var(--color-on-surface-variant); }
+  .badge--indexed      { background-color: var(--color-success-tint); color: #006c49; }
+  .badge--index-failed { background-color: var(--color-danger-tint); color: #ba1a1a; }
+
+  /* Champs de formulaire */
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+  .field label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: var(--color-on-surface-variant);
+    text-transform: uppercase;
+  }
+  .field input,
+  .field textarea,
+  .field select {
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    color: var(--color-on-surface);
+    padding: 10px 12px;
+    border: 1px solid #c4c6cf;
+    border-radius: var(--radius-DEFAULT);
+    background-color: var(--color-surface);
+    resize: vertical;
+  }
+  .field input:focus,
+  .field textarea:focus,
+  .field select:focus {
+    outline: none;
+    border-color: var(--color-primary-dark);
+    box-shadow: 0 0 0 2px rgba(2, 36, 72, 0.15);
+  }
+  .field input:disabled,
+  .field textarea:disabled,
+  .field select:disabled {
+    background-color: var(--color-background);
+    cursor: default;
+  }
+
+  /* Lien-bouton */
+  .link-btn {
+    background: none;
+    border: none;
+    color: var(--color-primary-dark);
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: var(--font-sans);
+  }
+  .link-btn:hover { text-decoration: underline; }
+
+  /* Bouton icône */
+  .icon-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 0.9375rem;
+    color: var(--color-on-surface-variant);
+    padding: 4px;
+    border-radius: var(--radius-DEFAULT);
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .icon-btn:hover { background-color: #e7e8e9; }
+  .icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .icon-btn--danger:hover { color: #ba1a1a; background-color: var(--color-danger-tint); }
+}
+
+/* ── Animations modales ─────────────────────────────────────── */
+@keyframes modal-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes modal-pop-in {
+  from { opacity: 0; transform: scale(0.96) translateY(4px); }
+  to   { opacity: 1; transform: scale(1)    translateY(0);   }
+}

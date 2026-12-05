@@ -1,0 +1,178 @@
+// Pipeline CI du frontend Procura (React + Vite).
+// Infrastructure : ci-infra/ (Jenkins + SonarQube, voir ci-infra/README.md).
+// Node.js et sonar-scanner sont installés dans l'image Jenkins (ci-infra/jenkins/Dockerfile).
+// CI sur toutes les branches ; sur develop/main l'image nginx est publiée dans le registre,
+// develop est déployée automatiquement sur l'environnement staging (deploy/), et main sur le
+// cluster Kubernetes de « production » (k8s/).
+
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+        timeout(time: 30, unit: 'MINUTES')
+    }
+
+    environment {
+        PROJECT_DIR      = 'ao_ia_assistante_front'   // dossier du frontend dans le dépôt
+        SONARQUBE_SERVER = 'SonarQube'
+        CI               = 'true'
+        // Publication / déploiement. REGISTRY (localhost:5001) est fourni par le conteneur Jenkins.
+        IMAGE            = 'procura-frontend'
+        RELEASE_TAG      = "${env.BRANCH_NAME}-${env.BUILD_NUMBER}".replaceAll('[^A-Za-z0-9_.-]', '-')
+        BRANCH_TAG       = "${env.BRANCH_NAME}".replaceAll('[^A-Za-z0-9_.-]', '-')
+        STAGING_COMPOSE  = 'deploy/docker-compose.staging.yml'
+        K8S_REGISTRY     = 'host.minikube.internal:5001'   // même registre, vu depuis le cluster minikube
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Install dependencies') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    sh 'node --version && npm ci --no-audit --no-fund'
+                }
+            }
+        }
+
+        stage('Lint') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    sh 'npm run lint'
+                }
+            }
+        }
+
+        stage('Build') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    sh 'npm run build'
+                }
+            }
+        }
+
+        stage('Test') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    sh 'npx vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=reports/junit.xml'
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: "${env.PROJECT_DIR}/reports/junit.xml"
+                }
+            }
+        }
+
+        stage('SonarQube Analysis') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    withSonarQubeEnv("${SONARQUBE_SERVER}") {
+                        sh '''
+                            cp sonar-project.properties.example sonar-project.properties
+                            sonar-scanner -Dsonar.host.url="$SONAR_HOST_URL" -Dsonar.token="$SONAR_AUTH_TOKEN"
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                timeout(time: 10, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        stage('Build image') {
+            when {
+                anyOf { branch 'main'; branch 'master'; branch 'develop' }
+            }
+            steps {
+                dir(env.PROJECT_DIR) {
+                    // Image de production : build Vite + nginx (voir Dockerfile.prod).
+                    sh 'DOCKER_BUILDKIT=1 docker build -f Dockerfile.prod -t "$REGISTRY/$IMAGE:$RELEASE_TAG" -t "$REGISTRY/$IMAGE:$BRANCH_TAG" .'
+                }
+            }
+        }
+
+        stage('Publish image') {
+            when {
+                anyOf { branch 'main'; branch 'master'; branch 'develop' }
+            }
+            steps {
+                sh '''
+                    docker push "$REGISTRY/$IMAGE:$RELEASE_TAG"
+                    docker push "$REGISTRY/$IMAGE:$BRANCH_TAG"
+                '''
+                echo "Image publiée : ${env.REGISTRY}/${env.IMAGE}:${env.RELEASE_TAG}"
+            }
+        }
+
+        stage('Deploy staging') {
+            when { branch 'develop' }
+            steps {
+                withCredentials([file(credentialsId: 'staging-env', variable: 'STAGING_ENV_FILE')]) {
+                    sh '''
+                        docker rmi "$REGISTRY/$IMAGE:$RELEASE_TAG" > /dev/null
+                        export FRONTEND_TAG="$RELEASE_TAG"
+                        docker compose -f "$STAGING_COMPOSE" up -d --no-deps --wait --wait-timeout 120 frontend || {
+                            docker logs --tail 50 procura-staging-frontend
+                            exit 1
+                        }
+                        docker compose -f "$STAGING_COMPOSE" ps frontend
+                    '''
+                }
+                echo 'Frontend staging : http://localhost:8088'
+            }
+        }
+
+        stage('Deploy Kubernetes (production)') {
+            // main uniquement, et seulement si Jenkins est relié au cluster (docker-compose.k8s.yml).
+            when {
+                allOf {
+                    anyOf { branch 'main'; branch 'master' }
+                    expression { fileExists('/run/kube/config') }
+                }
+            }
+            environment { KUBECONFIG = '/run/kube/config' }
+            steps {
+                sh '''
+                    kubectl -n procura set image deployment/procura-frontend frontend="$K8S_REGISTRY/$IMAGE:$RELEASE_TAG"
+                    kubectl -n procura annotate deployment/procura-frontend --overwrite \
+                        kubernetes.io/change-cause="Jenkins $JOB_NAME #$BUILD_NUMBER ($RELEASE_TAG)"
+                    if ! kubectl -n procura rollout status deployment/procura-frontend --timeout=3m; then
+                        kubectl -n procura get pods -l app=procura-frontend
+                        echo "Échec du déploiement : retour à la version précédente."
+                        kubectl -n procura rollout undo deployment/procura-frontend
+                        exit 1
+                    fi
+                    kubectl -n procura rollout history deployment/procura-frontend | tail -5
+                '''
+                echo 'Production Kubernetes : http://localhost:30080'
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Pipeline réussie.'
+        }
+        failure {
+            echo 'Pipeline en échec, voir les logs ci-dessus.'
+        }
+        always {
+            sh 'docker image prune -f > /dev/null 2>&1 || true'
+            cleanWs()
+        }
+    }
+}

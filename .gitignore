@@ -1,0 +1,15 @@
+# Filet de sécurité commun (chaque projet a aussi son propre .gitignore).
+.claude/
+.env
+.env.*
+!.env.example
+node_modules/
+.venv/
+__pycache__/
+reports/
+coverage/
+dist/
+staging.env
+# Kubernetes : secrets locaux et kubeconfig généré pour Jenkins
+k8s/secrets.env
+ao_ia_assistante_front/ci-infra/kube/

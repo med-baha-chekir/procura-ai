@@ -1,0 +1,93 @@
+# Configuration Jenkins déclarée en code (plugin Configuration as Code).
+# Les valeurs ${...} viennent des variables d'environnement (ci-infra/.env) ;
+# le jeton SonarQube est lu dans le fichier écrit par le service sonar-init.
+
+jenkins:
+  systemMessage: "CI Procura AI — backend FastAPI + frontend React"
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_ID}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+unclassified:
+  location:
+    url: "http://localhost:8080/"
+  sonarGlobalConfiguration:
+    buildWrapperEnabled: true
+    installations:
+      - name: "SonarQube"          # nom utilisé par withSonarQubeEnv() dans les Jenkinsfiles
+        serverUrl: "http://sonarqube:9000"
+        credentialsId: "sonarqube-token"
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string:
+              scope: GLOBAL
+              id: "sonarqube-token"
+              description: "Jeton d'analyse SonarQube (généré par sonar-init)"
+              secret: "${readFile:/run/sonar/sonar-token}"
+          - file:
+              scope: GLOBAL
+              id: "staging-env"
+              description: "Variables et secrets de l'environnement staging (ci-infra/staging.env)"
+              fileName: "staging.env"
+              secretBytes: "${readFileBase64:/run/staging/staging.env}"
+          - usernamePassword:
+              scope: GLOBAL
+              id: "git-credentials"
+              description: "Accès au dépôt Git (uniquement si dépôt privé)"
+              username: "${GIT_USERNAME:-git}"
+              password: "${GIT_TOKEN:-none}"
+
+# Deux jobs multibranches sur le même dépôt : un par projet (Jenkinsfile différent).
+# Le dépôt est relu toutes les 5 minutes (un webhook GitHub ne peut pas joindre localhost).
+jobs:
+  - script: |
+      def repo  = System.getenv('REPO_URL')
+      def creds = System.getenv('GIT_TOKEN') ? 'git-credentials' : null
+
+      [
+        [name: 'procura-backend',  label: 'Procura — Backend (FastAPI)', jenkinsfile: System.getenv('BACKEND_JENKINSFILE')],
+        [name: 'procura-frontend', label: 'Procura — Frontend (React)',  jenkinsfile: System.getenv('FRONTEND_JENKINSFILE')],
+      ].each { p ->
+        multibranchPipelineJob(p.name) {
+          displayName(p.label)
+          branchSources {
+            branchSource {
+              source {
+                git {
+                  id(p.name)
+                  remote(repo)
+                  if (creds) { credentialsId(creds) }
+                  traits {
+                    gitBranchDiscovery()
+                  }
+                }
+              }
+            }
+          }
+          factory {
+            workflowBranchProjectFactory {
+              scriptPath(p.jenkinsfile)
+            }
+          }
+          triggers {
+            periodicFolderTrigger {
+              interval('5m')
+            }
+          }
+          orphanedItemStrategy {
+            discardOldItems {
+              numToKeep(5)
+            }
+          }
+        }
+      }

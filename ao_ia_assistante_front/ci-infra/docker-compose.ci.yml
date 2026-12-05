@@ -1,0 +1,131 @@
+# Infrastructure CI de Procura AI (backend + frontend) : Jenkins + SonarQube.
+#
+#   cd ao_ia_assistante_front/ci-infra
+#   cp .env.example .env        # puis renseigner REPO_URL et les mots de passe
+#   docker compose -f docker-compose.ci.yml up -d --build
+#
+#   Jenkins   : http://localhost:8080   (JENKINS_ADMIN_ID / JENKINS_ADMIN_PASSWORD)
+#   SonarQube : http://localhost:9050   (admin / SONAR_ADMIN_PASSWORD)
+#   Registre  : http://localhost:5002   (interface web des images publiées)
+
+name: procura-ci
+
+services:
+  sonarqube:
+    image: sonarqube:community
+    container_name: procura-ci-sonarqube
+    ports:
+      - "${SONAR_PORT:-9050}:9000"
+    environment:
+      # Évite d'exiger vm.max_map_count=262144 sur l'hôte (Docker Desktop / WSL2).
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    volumes:
+      - sonar_data:/opt/sonarqube/data
+      - sonar_extensions:/opt/sonarqube/extensions
+      - sonar_logs:/opt/sonarqube/logs
+    mem_limit: ${SONAR_MEM_LIMIT:-3g}
+    networks:
+      - ci
+    restart: unless-stopped
+
+  # Service ponctuel : prépare SonarQube (mot de passe admin, jeton Jenkins, webhook) puis s'arrête.
+  sonar-init:
+    build: ./jenkins
+    image: procura-ci-jenkins:latest
+    container_name: procura-ci-sonar-init
+    entrypoint: ["/usr/local/bin/sonar-init.sh"]
+    environment:
+      SONAR_ADMIN_PASSWORD: ${SONAR_ADMIN_PASSWORD:?à définir dans ci-infra/.env}
+      # Réseau autorisé pour le webhook SonarQube -> Jenkins (SonarQube bloque par défaut les IP privées).
+      CI_SUBNET: ${CI_SUBNET:-172.30.250.0/24}
+    volumes:
+      - sonar_token:/run/sonar
+    depends_on:
+      sonarqube:
+        condition: service_started   # sonar-init attend lui-même que SonarQube soit « UP »
+    networks:
+      - ci
+    restart: "no"
+
+  # Registre Docker privé : Jenkins y publie les images, le déploiement staging les y récupère.
+  # Exposé sur l'hôte (localhost:5001) car c'est le Docker de l'hôte qui pousse et tire les images.
+  registry:
+    image: registry:2
+    container_name: procura-ci-registry
+    ports:
+      - "${REGISTRY_PORT:-5001}:5000"
+    environment:
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+    volumes:
+      - registry_data:/var/lib/registry
+    networks:
+      - ci
+    restart: unless-stopped
+
+  # Interface web du registre (consultation et suppression des images).
+  registry-ui:
+    image: joxit/docker-registry-ui:2
+    container_name: procura-ci-registry-ui
+    ports:
+      - "${REGISTRY_UI_PORT:-5002}:80"
+    environment:
+      REGISTRY_TITLE: "Procura AI — registre"
+      NGINX_PROXY_PASS_URL: http://registry:5000
+      SINGLE_REGISTRY: "true"
+      DELETE_IMAGES: "true"
+      SHOW_CONTENT_DIGEST: "true"
+    depends_on:
+      - registry
+    networks:
+      - ci
+    restart: unless-stopped
+
+  jenkins:
+    build: ./jenkins
+    image: procura-ci-jenkins:latest
+    container_name: procura-ci-jenkins
+    ports:
+      - "${JENKINS_PORT:-8080}:8080"
+    environment:
+      JENKINS_ADMIN_ID: ${JENKINS_ADMIN_ID:-admin}
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?à définir dans ci-infra/.env}
+      REPO_URL: ${REPO_URL:?à définir dans ci-infra/.env}
+      BACKEND_JENKINSFILE: ${BACKEND_JENKINSFILE:-ao_ia_assistante_back/Jenkinsfile}
+      FRONTEND_JENKINSFILE: ${FRONTEND_JENKINSFILE:-ao_ia_assistante_front/Jenkinsfile}
+      GIT_USERNAME: ${GIT_USERNAME:-}
+      GIT_TOKEN: ${GIT_TOKEN:-}
+      # Registre vu par le Docker de l'hôte (utilisé dans les noms d'images).
+      REGISTRY: localhost:${REGISTRY_PORT:-5001}
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - sonar_token:/run/sonar:ro
+      # Secrets de l'environnement staging, exposés aux pipelines comme credential « staging-env ».
+      - ./staging.env:/run/staging/staging.env:ro
+      # Jenkins pilote le Docker de l'hôte pour construire et tester l'image du backend.
+      - /var/run/docker.sock:/var/run/docker.sock
+    user: root
+    mem_limit: ${JENKINS_MEM_LIMIT:-2g}
+    depends_on:
+      sonar-init:
+        condition: service_completed_successfully
+      registry:
+        condition: service_started
+    networks:
+      - ci
+    restart: unless-stopped
+
+volumes:
+  jenkins_home:
+  sonar_data:
+  sonar_extensions:
+  sonar_logs:
+  sonar_token:
+  registry_data:
+
+networks:
+  ci:
+    name: procura-ci
+    # Sous-réseau fixe : sonar-init l'autorise comme destination du webhook vers Jenkins.
+    ipam:
+      config:
+        - subnet: ${CI_SUBNET:-172.30.250.0/24}

@@ -1,0 +1,1029 @@
+{
+  "info": {
+    "name": "Procura API - Gestion des appels d'offres",
+    "description": "Tests de l'API REST Procura (FastAPI).\n\n**Authentification** : JWT Bearer. Exécuter d'abord le dossier « 1. Authentification » : la requête *Connexion* stocke le jeton dans la variable `token`, envoyée ensuite automatiquement dans l'en-tête `Authorization: Bearer {{token}}` (auth définie au niveau de la collection).\n\n**Exécution complète** : `postman collection run Procura_API.postman_collection.json -e Procura_local.postman_environment.json --working-dir .` depuis le dossier `postman/`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "userEmail",
+      "value": ""
+    },
+    {
+      "key": "userPassword",
+      "value": "Postman12345!"
+    },
+    {
+      "key": "tenderId",
+      "value": ""
+    },
+    {
+      "key": "fileId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Santé",
+      "description": "Route publique de supervision.",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Vérifie que l'API, le pipeline RAG et Qdrant sont prêts. Ne demande pas de jeton.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Réponse JSON\", () => pm.response.to.be.json);",
+                  "pm.test(\"Temps de réponse < 2000 ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"status = ok\", () => pm.expect(b.status).to.eql(\"ok\"));",
+                  "pm.test(\"Pipeline RAG prêt\", () => pm.expect(b.rag_pipeline).to.eql(\"ready\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Authentification (JWT)",
+      "description": "Inscription, connexion et vérification du jeton. Le jeton obtenu au login est stocké dans la variable `token`, utilisée automatiquement par toutes les autres requêtes (Authorization: Bearer {{token}}).",
+      "item": [
+        {
+          "name": "Inscription",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Crée un compte. Un email unique est généré à chaque exécution (script pré-requête).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\",\n  \"full_name\": \"Utilisateur Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Email unique à chaque exécution pour que l'inscription réussisse toujours.",
+                  "pm.collectionVariables.set(\"userEmail\", `postman.${Date.now()}@example.com`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 201 - Created\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Réponse JSON\", () => pm.response.to.be.json);",
+                  "const u = pm.response.json();",
+                  "pm.test(\"Email renvoyé (normalisé)\", () => pm.expect(u.email).to.eql(pm.collectionVariables.get(\"userEmail\").toLowerCase()));",
+                  "pm.test(\"Le mot de passe n'est jamais renvoyé\", () => { pm.expect(u).to.not.have.property(\"password\"); pm.expect(u).to.not.have.property(\"hashed_password\"); });",
+                  "pm.test(\"Schéma utilisateur\", () => pm.response.to.have.jsonSchema({type: \"object\", required: [\"id\", \"email\"], properties: {id: {type: \"string\"}, email: {type: \"string\"}, full_name: {type: [\"string\", \"null\"]}}}));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Inscription - email déjà utilisé (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 409 - Conflict\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Message explicite\", () => pm.expect(pm.response.json().detail).to.include(\"existe déjà\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Inscription - données invalides (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Validation Pydantic : email mal formé et mot de passe de moins de 8 caractères.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"pas-un-email\",\n  \"password\": \"court\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 422 - Unprocessable Entity\", () => pm.response.to.have.status(422));",
+                  "const champs = pm.response.json().detail.map(e => e.loc[e.loc.length - 1]);",
+                  "pm.test(\"Erreurs sur email et password\", () => pm.expect(champs).to.include.members([\"email\", \"password\"]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Connexion - mauvais mot de passe (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"mauvais-mot-de-passe\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 401 - Unauthorized\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"En-tête WWW-Authenticate: Bearer\", () => pm.expect(pm.response.headers.get(\"WWW-Authenticate\")).to.eql(\"Bearer\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Connexion",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Retourne un jeton JWT (HS256), valable 60 minutes. Le script de test le stocke dans `token`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Réponse JSON\", () => pm.response.to.be.json);",
+                  "pm.test(\"Temps de réponse < 2000 ms\", () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"token_type = bearer\", () => pm.expect(b.token_type).to.eql(\"bearer\"));",
+                  "pm.test(\"Jeton au format JWT (3 parties)\", () => pm.expect(b.access_token.split(\".\")).to.have.length(3));",
+                  "pm.test(\"Durée de validité positive\", () => pm.expect(b.expires_in).to.be.above(0));",
+                  "// Décodage du payload JWT (base64url) pour montrer son contenu.",
+                  "const payload = JSON.parse(atob(b.access_token.split(\".\")[1].replace(/-/g, \"+\").replace(/_/g, \"/\")));",
+                  "pm.test(\"Le jeton contient sub = id utilisateur et une expiration\", () => { pm.expect(payload.sub).to.eql(b.user.id); pm.expect(payload.exp).to.be.a(\"number\"); });",
+                  "pm.collectionVariables.set(\"token\", b.access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Profil courant (/me)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Utilisateur du jeton\", () => pm.expect(pm.response.json().email).to.eql(pm.collectionVariables.get(\"userEmail\").toLowerCase()));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Accès sans jeton (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tenders/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tenders",
+                ""
+              ]
+            },
+            "description": "Les routes métier sont protégées : sans en-tête Authorization, l'API répond 401.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 401 - Unauthorized\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"En-tête WWW-Authenticate: Bearer\", () => pm.expect(pm.response.headers.get(\"WWW-Authenticate\")).to.eql(\"Bearer\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Accès avec jeton invalide (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tenders/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tenders",
+                ""
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "jeton.invalide.xyz",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 401 - Unauthorized\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Message explicite\", () => pm.expect(pm.response.json().detail).to.eql(\"Jeton invalide ou expiré.\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Appels d'offres (CRUD)",
+      "description": "Ressource REST /api/tenders : création, lecture, mise à jour partielle et erreurs.",
+      "item": [
+        {
+          "name": "Créer un appel d'offres",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tenders/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tenders",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Maintenance du parc informatique de la Mairie de Lyon\",\n  \"description\": \"Maintenance préventive et curative des postes, serveurs et imprimantes sur 3 ans.\",\n  \"comment\": \"Créé par Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 201 - Created\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Réponse JSON\", () => pm.response.to.be.json);",
+                  "const t = pm.response.json();",
+                  "pm.test(\"Statut initial en_cours\", () => pm.expect(t.status).to.eql(\"en_cours\"));",
+                  "pm.test(\"Aucun fichier\", () => pm.expect(t.files).to.be.an(\"array\").that.is.empty);",
+                  "pm.collectionVariables.set(\"tenderId\", t.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lister les appels d'offres",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tenders/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tenders",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Réponse JSON\", () => pm.response.to.be.json);",
+                  "const ids = pm.response.json().map(t => t.id);",
+                  "pm.test(\"Contient l'AO créé\", () => pm.expect(ids).to.include(pm.collectionVariables.get(\"tenderId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lire un appel d'offres",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tenders/{{tenderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tenders",
+                "{{tenderId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Bon identifiant\", () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"tenderId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Modifier le statut (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tenders/{{tenderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tenders",
+                "{{tenderId}}"
+              ]
+            },
+            "description": "Mise à jour partielle : seuls les champs envoyés sont modifiés.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"actif\",\n  \"comment\": \"Publié\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 200\", () => pm.response.to.have.status(200));",
+                  "const t = pm.response.json();",
+                  "pm.test(\"Statut actif\", () => pm.expect(t.status).to.eql(\"actif\"));",
+                  "pm.test(\"Titre inchangé\", () => pm.expect(t.title).to.include(\"Mairie de Lyon\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Créer - données invalides (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tenders/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tenders",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"AO\",\n  \"description\": \"court\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 422 - Unprocessable Entity\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lire - identifiant inconnu (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tenders/00000000-0000-0000-0000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tenders",
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 404 - Not Found\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Documents",
+      "description": "Upload d'un document (Postgres + MinIO + indexation Qdrant) et lien de téléchargement présigné.",
+      "item": [
+        {
+          "name": "Ajouter un document (.docx)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tenders/{{tenderId}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tenders",
+                "{{tenderId}}",
+                "files"
+              ]
+            },
+            "description": "multipart/form-data. Le fichier est indexé pour la recherche RAG (statut `indexed`).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "fixtures/AO-2026-042.docx",
+                  "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 201 - Created\", () => pm.response.to.have.status(201));",
+                  "const f = pm.response.json();",
+                  "pm.test(\"Nom du fichier\", () => pm.expect(f.filename).to.eql(\"AO-2026-042.docx\"));",
+                  "pm.test(\"Indexé dans Qdrant\", () => pm.expect(f.status).to.eql(\"indexed\"));",
+                  "pm.collectionVariables.set(\"fileId\", f.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ajouter - format refusé (422)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tenders/{{tenderId}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tenders",
+                "{{tenderId}}",
+                "files"
+              ]
+            },
+            "description": "Le Content-Type doit correspondre à un format supporté (PDF ou DOCX).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "fixtures/AO-2026-042.docx",
+                  "contentType": "text/plain"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 422 - Unprocessable Entity\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lien de téléchargement",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tenders/{{tenderId}}/files/{{fileId}}/download-url",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tenders",
+                "{{tenderId}}",
+                "files",
+                "{{fileId}}",
+                "download-url"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 200\", () => pm.response.to.have.status(200));",
+                  "const u = pm.response.json().url;",
+                  "pm.test(\"URL MinIO présignée\", () => { pm.expect(u).to.include(\"X-Amz-Signature\"); pm.expect(u).to.include(\"AO-2026-042.docx\"); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Recherche et chat (RAG)",
+      "description": "Recherche hybride dans les documents indexés, puis chat en streaming (Server-Sent Events).",
+      "item": [
+        {
+          "name": "Recherche documentaire",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "query"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"date limite de remise des offres\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 200\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json().results;",
+                  "pm.test(\"Au moins un extrait\", () => pm.expect(r).to.be.an(\"array\").that.is.not.empty);",
+                  "pm.test(\"L'extrait vient du document ajouté\", () => pm.expect(r.map(x => x.source)).to.include(\"AO-2026-042.docx\"));",
+                  "pm.test(\"La date limite est dans les extraits\", () => pm.expect(r.map(x => x.content).join(\" \")).to.include(\"25 janvier 2027\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chat (SSE, rattaché à l'AO)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "chat"
+              ]
+            },
+            "description": "Réponse en text/event-stream : événements `conversation`, `answer` (fragments), `sources`. Peut prendre une minute : la génération est faite par le LLM local (Ollama / mistral).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"conversation_id\": null,\n  \"message\": \"Quelle est la date limite de remise des offres ?\",\n  \"tender_id\": \"{{tenderId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Flux SSE\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"text/event-stream\"));",
+                  "const events = pm.response.text().split(\"\\n\").filter(l => l.startsWith(\"data:\")).map(l => JSON.parse(l.slice(5)));",
+                  "pm.test(\"Premier événement = conversation\", () => pm.expect(events[0].type).to.eql(\"conversation\"));",
+                  "const answer = events.filter(e => e.type === \"answer\").map(e => e.content).join(\"\");",
+                  "pm.test(\"Réponse générée\", () => pm.expect(answer.length).to.be.above(0));",
+                  "pm.test(\"La réponse cite la bonne date\", () => pm.expect(answer).to.include(\"25 janvier 2027\"));",
+                  "console.log(\"Réponse du chat :\", answer);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Nettoyage",
+      "description": "Suppression du document puis de l'appel d'offres créés par la collection.",
+      "item": [
+        {
+          "name": "Supprimer le document",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tenders/{{tenderId}}/files/{{fileId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tenders",
+                "{{tenderId}}",
+                "files",
+                "{{fileId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 204 - No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Supprimer l'appel d'offres",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tenders/{{tenderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tenders",
+                "{{tenderId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 204 - No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Vérifier la suppression (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tenders/{{tenderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tenders",
+                "{{tenderId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Statut 404 - Not Found\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

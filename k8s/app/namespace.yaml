@@ -1,0 +1,6 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: procura
+  labels:
+    app.kubernetes.io/part-of: procura-ai

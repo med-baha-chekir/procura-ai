@@ -1,0 +1,65 @@
+# Environnement STAGING de Procura AI, déployé automatiquement par Jenkins (branche develop).
+#
+# Il exécute les images publiées dans le registre de la CI (et non le code local) et
+# réutilise les services de données de l'environnement local (Postgres, MinIO, Qdrant,
+# Ollama sur le réseau app_network) ainsi que le cache des modèles IA : les dupliquer
+# demanderait plusieurs Go de RAM et de téléchargement en plus.
+#
+#   Frontend : http://localhost:8088        Backend (Swagger) : http://localhost:5050/api/docs
+#
+# Déploiement manuel (depuis la racine du dépôt) :
+#   docker compose -f deploy/docker-compose.staging.yml up -d --wait
+
+name: procura-staging
+
+services:
+  backend:
+    image: ${REGISTRY:-localhost:5001}/procura-backend:${BACKEND_TAG:-develop}
+    pull_policy: always
+    container_name: procura-staging-backend
+    env_file:
+      - ${STAGING_ENV_FILE:-../ao_ia_assistante_front/ci-infra/staging.env}
+    environment:
+      HF_HOME: /root/.cache
+    ports:
+      - "${STAGING_BACKEND_PORT:-5050}:5000"
+    volumes:
+      - hf_cache:/root/.cache
+      - fastembed_cache:/tmp/fastembed_cache
+    mem_limit: ${STAGING_BACKEND_MEM_LIMIT:-3g}
+    # « healthy » seulement quand les modèles sont chargés et Qdrant joignable (/health = 200).
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=5)"]
+      interval: 10s
+      timeout: 8s
+      retries: 3
+      start_period: 600s
+    networks:
+      - app_network
+    restart: unless-stopped
+
+  frontend:
+    image: ${REGISTRY:-localhost:5001}/procura-frontend:${FRONTEND_TAG:-develop}
+    pull_policy: always
+    container_name: procura-staging-frontend
+    environment:
+      BACKEND_UPSTREAM: procura-staging-backend:5000
+    ports:
+      - "${STAGING_FRONTEND_PORT:-8088}:80"
+    networks:
+      - app_network
+    restart: unless-stopped
+
+volumes:
+  # Caches des modèles créés par le docker-compose du backend (évite ~3 Go de téléchargement).
+  hf_cache:
+    external: true
+    name: ao_ia_assistante_back_hf_cache
+  fastembed_cache:
+    external: true
+    name: ao_ia_assistante_back_fastembed_cache
+
+networks:
+  app_network:
+    external: true
+    name: app_network
