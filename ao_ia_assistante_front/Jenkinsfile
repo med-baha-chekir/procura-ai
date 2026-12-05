@@ -1,0 +1,99 @@
+// Pipeline CI du frontend Procura (React + Vite).
+// Infrastructure : ci-infra/ (Jenkins + SonarQube, voir ci-infra/README.md).
+// Node.js et sonar-scanner sont installés dans l'image Jenkins (ci-infra/jenkins/Dockerfile).
+
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+        timeout(time: 30, unit: 'MINUTES')
+    }
+
+    environment {
+        PROJECT_DIR      = 'ao_ia_assistante_front'   // dossier du frontend dans le dépôt
+        SONARQUBE_SERVER = 'SonarQube'
+        CI               = 'true'
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Install dependencies') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    sh 'node --version && npm ci --no-audit --no-fund'
+                }
+            }
+        }
+
+        stage('Lint') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    sh 'npm run lint'
+                }
+            }
+        }
+
+        stage('Build') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    sh 'npm run build'
+                }
+            }
+        }
+
+        stage('Test') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    sh 'npx vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=reports/junit.xml'
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: "${env.PROJECT_DIR}/reports/junit.xml"
+                }
+            }
+        }
+
+        stage('SonarQube Analysis') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    withSonarQubeEnv("${SONARQUBE_SERVER}") {
+                        sh '''
+                            cp sonar-project.properties.example sonar-project.properties
+                            sonar-scanner -Dsonar.host.url="$SONAR_HOST_URL" -Dsonar.token="$SONAR_AUTH_TOKEN"
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                timeout(time: 10, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Pipeline réussie.'
+        }
+        failure {
+            echo 'Pipeline en échec, voir les logs ci-dessus.'
+        }
+        always {
+            cleanWs()
+        }
+    }
+}

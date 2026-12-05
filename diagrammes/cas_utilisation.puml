@@ -1,0 +1,35 @@
+@startuml cas_utilisation
+!pragma layout smetana
+title Procura AI — Diagramme de cas d'utilisation
+
+left to right direction
+skinparam actorStyle awesome
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam usecase {
+  BackgroundColor #EEF3FA
+  BorderColor #1E3A5F
+  ArrowColor #1E3A5F
+}
+skinparam rectangle {
+  BorderColor #1E3A5F
+}
+
+actor "Utilisateur" as U
+
+rectangle "Procura AI" {
+  usecase "S'authentifier\n(inscription / connexion)" as Auth
+  usecase "Gérer les\nappels d'offres" as AO
+  usecase "Gérer les documents\n(PDF / Word)" as Docs
+  usecase "Poser une question\nà l'assistant IA" as Chat
+}
+
+U --> AO
+U --> Docs
+U --> Chat
+
+AO ..> Auth : <<include>>
+Docs ..> Auth : <<include>>
+Chat ..> Auth : <<include>>
+@enduml

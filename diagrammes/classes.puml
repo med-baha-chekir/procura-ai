@@ -1,0 +1,52 @@
+@startuml classes
+!pragma layout smetana
+title Procura AI — Diagramme de classes
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam classAttributeIconSize 0
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #1E3A5F
+  ArrowColor #1E3A5F
+  HeaderBackgroundColor #EEF3FA
+}
+hide circle
+
+class Utilisateur {
+  - email : String
+  - motDePasse : String
+  - nom : String
+  + sInscrire()
+  + seConnecter() : Jeton
+}
+
+class AppelOffre {
+  - titre : String
+  - description : String
+  - statut : String
+  - commentaire : String
+  + creer()
+  + modifier()
+  + supprimer()
+}
+
+class Document {
+  - nomFichier : String
+  - type : String
+  - taille : int
+  + ajouter()
+  + telecharger()
+  + supprimer()
+}
+
+class Conversation {
+  - messages : List<String>
+  + poserQuestion(question : String) : String
+}
+
+AppelOffre "1" *-- "0..*" Document : contient >
+Conversation "0..*" --> "0..1" AppelOffre : concerne >
+Utilisateur "1" --> "0..*" Conversation : mène >
+@enduml

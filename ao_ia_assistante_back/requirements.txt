@@ -1,0 +1,53 @@
+#Framework web
+fastapi==0.111.0
+uvicorn[standard]==0.30.1
+python-multipart==0.0.9          # nécessaire pour les uploads de fichiers
+
+#Validation & configuratio
+pydantic==2.11.10               # 2.7.4 incompatible avec langsmith récent (NameError FeedbackConfigSchema)
+pydantic-settings==2.14.2          # >=2.10.1 requis par langchain-community 0.4.2
+
+#PostgreSQL
+sqlalchemy==2.0.30
+asyncpg==0.29.0
+alembic==1.13.2                   # migrations de schéma (source unique de vérité)
+
+#Authentification (JWT + hachage des mots de passe)
+PyJWT==2.10.1
+bcrypt==4.3.0
+
+#MinIO  
+minio==7.2.7
+
+#Qdrant (base vectorielle)
+qdrant-client==1.18.0
+
+#LLM (génération) : appel direct à l'API native d'Ollama (/api/generate, /api/chat) via httpx.
+# Pas de SDK dédié — httpx (plus bas) suffit et évite une dépendance supplémentaire.
+
+#Parsing de documents
+pypdf==4.2.0
+python-docx==1.1.2
+openpyxl==3.1.5                    # >=3.1.5 requis par docling-slim[standard]
+python-pptx==1.0.2                 # >=1.0.2 requis par docling-slim[standard]
+
+#RAG - LangChain hybride (extraction, chunking, embeddings, retrieval, reranking)
+langchain-core==1.4.7
+langchain-text-splitters==1.1.2
+langchain-classic==1.0.8
+langchain-community==0.4.2
+langchain-docling==2.0.0
+docling==2.107.0
+langchain-huggingface[full]==1.2.2
+langchain-qdrant[fastembed]==1.1.0
+sentence-transformers==5.6.0
+# torch installé séparément dans le Dockerfile via l'index CPU de PyTorch
+# (évite de tirer les paquets nvidia-* par défaut sur un serveur sans GPU)
+
+#Tests
+pytest==8.2.2
+pytest-cov
+pytest-asyncio==0.23.7
+
+httpx==0.28.1  # >=0.28 requis par docling-slim[standard] (dépendance de docling)
+aiosqlite

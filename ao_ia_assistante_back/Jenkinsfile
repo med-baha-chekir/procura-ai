@@ -1,0 +1,138 @@
+// Pipeline CI du backend Procura (FastAPI).
+// Infrastructure : ao_ia_assistante_front/ci-infra (Jenkins + SonarQube, voir son README).
+//
+// Le lint et les tests tournent DANS l'image Docker du backend : mêmes dépendances qu'en
+// production (PyTorch CPU, Docling...), aucune installation Python sur l'agent Jenkins, et le
+// cache de build Docker évite de tout réinstaller à chaque exécution.
+
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+        timeout(time: 60, unit: 'MINUTES')
+    }
+
+    environment {
+        PROJECT_DIR      = 'ao_ia_assistante_back'   // dossier du backend dans le dépôt
+        IMAGE            = 'procura-backend'
+        CI_TAG           = "ci-${env.BUILD_TAG}".replaceAll('[^A-Za-z0-9_.-]', '-').toLowerCase()
+        TEST_CONTAINER   = "procura-tests-${env.BUILD_TAG}".replaceAll('[^A-Za-z0-9_.-]', '-').toLowerCase()
+        SONARQUBE_SERVER = 'SonarQube'               // nom du serveur déclaré dans Jenkins (casc.yaml)
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Build image') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    sh 'DOCKER_BUILDKIT=1 docker build -t "$IMAGE:$CI_TAG" .'
+                }
+            }
+        }
+
+        stage('Lint et Type Check') {
+            steps {
+                // Non bloquants (--exit-zero / || true), comme dans la version d'origine.
+                sh '''
+                    docker run --rm "$IMAGE:$CI_TAG" sh -c "
+                        pip install -q --root-user-action=ignore flake8 mypy &&
+                        flake8 . --max-line-length=120 --exclude=.venv --ignore=W292,W291,E303,F541,W293 --exit-zero &&
+                        (mypy . --ignore-missing-imports --exclude .venv || true)
+                    "
+                '''
+            }
+        }
+
+        stage('Tests') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    sh '''
+                        docker rm -f "$TEST_CONTAINER" > /dev/null 2>&1 || true
+                        set +e
+                        docker run --name "$TEST_CONTAINER" "$IMAGE:$CI_TAG" sh -c "
+                            mkdir -p reports &&
+                            pytest tests/ -v -p no:cacheprovider --tb=short \
+                                --junitxml=reports/junit.xml \
+                                --cov=. --cov-report=xml:reports/coverage.xml --cov-report=term-missing
+                        "
+                        status=$?
+                        set -e
+                        rm -rf reports
+                        docker cp "$TEST_CONTAINER:/app/reports" ./reports || true
+                        docker rm -f "$TEST_CONTAINER" > /dev/null 2>&1 || true
+                        # Le rapport de couverture référence /app (dossier dans l'image) :
+                        # on le ramène au dossier du workspace pour que SonarQube retrouve les fichiers.
+                        [ -f reports/coverage.xml ] && sed -i "s#<source>/app</source>#<source>$PWD</source>#" reports/coverage.xml
+                        exit $status
+                    '''
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: "${env.PROJECT_DIR}/reports/junit.xml"
+                }
+            }
+        }
+
+        stage('SonarQube Analysis') {
+            steps {
+                dir(env.PROJECT_DIR) {
+                    withSonarQubeEnv("${SONARQUBE_SERVER}") {
+                        // SONAR_HOST_URL et SONAR_AUTH_TOKEN sont fournis par withSonarQubeEnv.
+                        sh '''
+                            cp sonar-project.properties.example sonar-project.properties
+                            sonar-scanner -Dsonar.host.url="$SONAR_HOST_URL" -Dsonar.token="$SONAR_AUTH_TOKEN"
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                // SonarQube prévient Jenkins par webhook à la fin de l'analyse (déclaré par sonar-init).
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        stage('Tag Docker Image') {
+            when {
+                anyOf { branch 'main'; branch 'master'; branch 'develop' }
+            }
+            steps {
+                sh '''
+                    docker tag "$IMAGE:$CI_TAG" "$IMAGE:$BUILD_NUMBER"
+                    docker tag "$IMAGE:$CI_TAG" "$IMAGE:latest"
+                '''
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Pipeline terminé avec succès !'
+        }
+        failure {
+            echo 'Pipeline échoué — vérifiez les logs.'
+        }
+        always {
+            sh '''
+                docker rm -f "$TEST_CONTAINER" > /dev/null 2>&1 || true
+                docker rmi "$IMAGE:$CI_TAG" > /dev/null 2>&1 || true
+                docker image prune -f > /dev/null 2>&1 || true
+            '''
+            cleanWs()
+        }
+    }
+}

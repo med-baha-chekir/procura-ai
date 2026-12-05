@@ -1,0 +1,17 @@
+
+sonar.projectKey=ao_ia_assistante_front
+
+sonar.projectName=ao_ia_assistante_front
+
+sonar.sources=src
+
+sonar.exclusions=node_modules/**,dist/**,build/**,**/*.test.ts,**/*.test.tsx,src/test/**
+
+sonar.sourceEncoding=UTF-8
+
+sonar.javascript.lcov.reportPaths=coverage/lcov.info
+
+sonar.host.url=http://localhost:9050
+
+# Pas de sonar.token ici : en CI, Jenkins le passe avec -Dsonar.token (voir Jenkinsfile).
+# En local : sonar-scanner -Dsonar.token=<ton jeton>

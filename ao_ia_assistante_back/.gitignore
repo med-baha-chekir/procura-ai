@@ -1,0 +1,87 @@
+# ──────────────────────────────────────────────────────────────
+# Python
+# ──────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+
+# ──────────────────────────────────────────────────────────────
+# Build / packaging
+# ──────────────────────────────────────────────────────────────
+build/
+dist/
+*.egg-info/
+
+# ──────────────────────────────────────────────────────────────
+# Environnements virtuels
+# ──────────────────────────────────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+
+# ──────────────────────────────────────────────────────────────
+# Secrets & configuration d'environnement
+#   .env.example est versionné (modèle SANS secrets) ; tout autre .env est ignoré.
+# ──────────────────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+
+# ──────────────────────────────────────────────────────────────
+# Caches de modèles ML (HuggingFace / FastEmbed / Torch / Docling)
+#   volumineux et re-téléchargeables ; ne jamais versionner.
+# ──────────────────────────────────────────────────────────────
+hf_cache/
+fastembed_cache/
+.cache/
+*.safetensors
+*.onnx
+*.gguf
+
+# ──────────────────────────────────────────────────────────────
+# Bases de données & logs locaux
+# ──────────────────────────────────────────────────────────────
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# ──────────────────────────────────────────────────────────────
+# Tests, couverture & artefacts CI
+#   reports/ = junit.xml + coverage.xml générés par Jenkins à chaque run.
+# ──────────────────────────────────────────────────────────────
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+reports/
+
+# ──────────────────────────────────────────────────────────────
+# Analyse qualité (SonarQube)
+#   sonar-project.properties est généré par Jenkins depuis le .example versionné.
+# ──────────────────────────────────────────────────────────────
+.scannerwork/
+sonar-project.properties
+
+# ──────────────────────────────────────────────────────────────
+# IDE / éditeurs
+# ──────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# ──────────────────────────────────────────────────────────────
+# Fichiers OS
+# ──────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ──────────────────────────────────────────────────────────────
+# Frontend (défensif : aucun frontend dans ce repo actuellement)
+# ──────────────────────────────────────────────────────────────
+node_modules/

@@ -1,0 +1,22 @@
+sonar.projectKey=procura-backend
+sonar.projectName=procura-backend
+
+sonar.sources=.
+sonar.exclusions=**/.venv/**,**/tests/**,**/__pycache__/**,**/reports/**,**/*.egg-info/**
+
+# Migrations Alembic : infrastructure générée/exécutée une fois, pas de logique métier.
+# Exclues de la COUVERTURE uniquement (restent analysées pour bugs/smells/hotspots) —
+# leur seule preuve de correction est un run réel, pas un test unitaire.
+sonar.coverage.exclusions=**/alembic/**
+
+sonar.python.coverage.reportPaths=reports/coverage.xml
+sonar.python.xunit.reportPath=reports/junit.xml
+sonar.python.version=3.12
+
+sonar.sourceEncoding=UTF-8
+
+sonar.host.url=http://localhost:9050
+
+# Pas de sonar.token ici : le token est fourni au scan via l'environnement, jamais
+# dans un fichier. CI : -Dsonar.token=$SONAR_TOKEN (credential Jenkins, voir Jenkinsfile).
+# Local : export SONAR_TOKEN=... puis `sonar-scanner -Dsonar.token=$SONAR_TOKEN`.

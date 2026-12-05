@@ -1,0 +1,6 @@
+# Override local : l'image officielle minio/minio n'est plus publiée sur Docker Hub.
+# On utilise l'image MinIO maintenue par Chainguard (même binaire, entrypoint = minio).
+services:
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    user: root

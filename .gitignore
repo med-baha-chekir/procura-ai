@@ -1,0 +1,11 @@
+# Filet de sécurité commun (chaque projet a aussi son propre .gitignore).
+.claude/
+.env
+.env.*
+!.env.example
+node_modules/
+.venv/
+__pycache__/
+reports/
+coverage/
+dist/

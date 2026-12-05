@@ -1,0 +1,112 @@
+@startuml classes_domaine
+!pragma layout smetana
+title Procura AI — Diagramme de classes (modèle du domaine)
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classAttributeIconSize 0
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #1E3A5F
+  ArrowColor #1E3A5F
+  HeaderBackgroundColor #EEF3FA
+}
+hide empty methods
+
+package "Entités persistées (PostgreSQL)" {
+
+  class User <<entity>> {
+    - id : UUID
+    - email : String {unique}
+    - hashed_password : String
+    - full_name : String [0..1]
+    - created_at : DateTime
+  }
+
+  class Tender <<entity>> {
+    - id : UUID
+    - title : String
+    - description : Text
+    - status : TenderStatus
+    - comment : Text [0..1]
+  }
+
+  class TenderFile <<entity>> {
+    - id : UUID
+    - filename : String
+    - content_type : String
+    - size_bytes : Integer
+    - object_key : String
+    - status : TenderFileStatus
+    - uploaded_at : DateTime
+  }
+
+  enum TenderStatus <<enumeration>> {
+    en_cours
+    actif
+    acheve
+  }
+
+  enum TenderFileStatus <<enumeration>> {
+    pending
+    indexed
+    index_failed
+  }
+}
+
+package "Conversation (en mémoire)" {
+
+  class ConversationState {
+    - conversation_id : UUID
+    - tender_id : UUID [0..1]
+    - phase : ConversationPhase
+    - clarification_count : Integer
+    + add_message(role : MessageRole, content : String) : void
+  }
+
+  class Message <<value object>> {
+    - role : MessageRole
+    - content : String
+  }
+
+  enum ConversationPhase <<enumeration>> {
+    clarifying
+    answering
+  }
+
+  enum MessageRole <<enumeration>> {
+    user
+    assistant
+  }
+}
+
+package "Index vectoriel (Qdrant)" {
+
+  class Chunk <<value object>> {
+    - content : String
+    - document_id : UUID
+    - tender_id : UUID
+    - source : String
+    - title : String
+    - dense_vector : float[1024]
+    - sparse_vector : SparseVector
+  }
+}
+
+Tender "1" *-- "0..*" TenderFile : contient >
+TenderFile "1" *-- "0..*" Chunk : est découpé en >
+ConversationState "1" *-- "0..*" Message : historique >
+ConversationState "0..*" --> "0..1" Tender : porte sur >
+
+Tender ..> TenderStatus
+TenderFile ..> TenderFileStatus
+ConversationState ..> ConversationPhase
+Message ..> MessageRole
+
+legend bottom right
+  <b>Notes</b>
+  • User : authentification JWT ; le mot de passe n'est jamais stocké en clair (hash bcrypt).
+  • TenderFile : le fichier brut est stocké dans MinIO sous la clé object_key.
+  • Supprimer un Tender supprime ses fichiers (MinIO) et leurs extraits (Qdrant) en cascade.
+endlegend
+@enduml

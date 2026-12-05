@@ -1,0 +1,217 @@
+@startuml classes_architecture
+!pragma layout smetana
+title Procura AI — Diagramme de classes (architecture du backend)
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #1E3A5F
+  ArrowColor #1E3A5F
+  HeaderBackgroundColor #EEF3FA
+}
+hide empty members
+
+' ════════════════════════ Couche API (contrôleurs REST) ════════════════════════
+package "api — contrôleurs REST (FastAPI)" {
+
+  class AuthController <<controller>> {
+    + register(payload : UserCreate) : UserResponse
+    + login(payload : UserLogin) : TokenResponse
+    + me() : UserResponse
+  }
+  note top of AuthController : /api/auth (public)
+
+  class TenderController <<controller>> {
+    + create_tender(payload : TenderCreate) : TenderResponse
+    + list_tenders() : List<TenderResponse>
+    + get_tender(tender_id) : TenderResponse
+    + update_tender(tender_id, payload : TenderUpdate) : TenderResponse
+    + delete_tender(tender_id) : void
+    + upload_file(tender_id, file) : TenderFileResponse
+    + delete_file(tender_id, file_id) : void
+    + get_file_download_url(tender_id, file_id) : URL
+  }
+  note top of TenderController : /api/tenders (JWT)
+
+  class QueryController <<controller>> {
+    + query_documents(payload : QueryRequest) : QueryResponse
+  }
+  note top of QueryController : /api/query (JWT)
+
+  class ChatController <<controller>> {
+    + chat(payload : ChatRequest) : StreamingResponse
+  }
+  note top of ChatController : /api/chat (JWT, SSE)
+
+  class Dependencies <<utility>> {
+    + get_current_user(credentials) : User
+    + get_rag_pipeline() : RagPipeline
+    + get_ollama_client() : BaseChatLLM
+    + get_conversation_store() : ConversationStore
+  }
+  note bottom of Dependencies
+    Injectées par FastAPI (Depends) dans
+    tous les contrôleurs : get_current_user
+    protège toutes les routes sauf /api/auth.
+  end note
+}
+
+' ════════════════════════ Couche services (métier) ════════════════════════
+package "services — logique métier" {
+
+  class AuthService {
+    + register(payload : UserCreate) : User
+    + login(payload : UserLogin) : TokenResponse
+    + get_by_email(email) : User
+    + get_by_id(user_id) : User
+  }
+
+  class Security <<utility>> {
+    + hash_password(password) : String
+    + verify_password(password, hash) : bool
+    + create_access_token(subject) : (String, int)
+    + decode_access_token(token) : String
+  }
+
+  class TenderService {
+    + create(payload : TenderCreate) : Tender
+    + list_all() : List<Tender>
+    + list_identities(limit) : List<TenderRef>
+    + get_by_id(tender_id) : Tender
+    + update(tender_id, payload : TenderUpdate) : Tender
+    + delete(tender_id) : void
+  }
+
+  class FileService {
+    + upload(tender_id, file) : TenderFile
+    + delete(tender_id, file_id) : void
+    + get_download_url(tender_id, file_id) : String
+  }
+
+  class StoragePurger {
+    + purge_rag(document_id) : void
+    + purge_minio(tender_file : TenderFile) : void
+    + purge_all(tender_file : TenderFile) : void
+  }
+
+  class ConversationalQueryService {
+    - relevance_threshold : float
+    + handle_message(conversation_id, message, tender_id) : AsyncIterator<Event>
+  }
+
+  interface ConversationStore <<interface>> {
+    + get(conversation_id) : ConversationState
+    + save(state : ConversationState) : void
+    + delete(conversation_id) : void
+  }
+
+  class InMemoryConversationStore
+
+  class ConversationState {
+    - conversation_id : UUID
+    - messages : List<Message>
+    - tender_id : UUID [0..1]
+    - phase : ConversationPhase
+    - clarification_count : int
+    + add_message(role, content) : void
+  }
+}
+
+' ════════════════════════ Pipeline RAG ════════════════════════
+package "pipeline — RAG hybride" {
+
+  class RagPipeline {
+    - chunk_size : int
+    - chunk_overlap : int
+    - retrieval_top_k : int
+    + ingest_document(file_path, filename, metadata) : int
+    + delete_document(document_id) : void
+    + search(query, tender_id) : List<RetrievedChunk>
+    + vectorstore_health_check() : bool
+  }
+}
+
+' ════════════════════════ Fournisseurs (abstractions + implémentations) ════════════════════════
+package "providers — abstractions et implémentations" {
+
+  abstract class BaseDocumentParser {
+    + {abstract} load(file_path) : List<Document>
+  }
+  class DoclingDocumentParser
+
+  abstract class BaseVectorStoreProvider {
+    + {abstract} add_documents(chunks) : int
+    + {abstract} as_retriever(k, tender_id) : Retriever
+    + {abstract} delete_documents(document_id) : void
+    + {abstract} health_check() : bool
+  }
+  class QdrantVectorStoreProvider
+
+  abstract class BaseDenseEmbedder {
+    + {abstract} get_embeddings() : Embeddings
+  }
+  class BgeM3DenseEmbedder
+
+  abstract class BaseSparseEmbedder {
+    + {abstract} get_embeddings() : SparseEmbeddings
+  }
+  class Bm25SparseEmbedder
+
+  abstract class BaseReranker {
+    + {abstract} get_compressor() : DocumentCompressor
+  }
+  class BgeCrossEncoderReranker
+
+  abstract class BaseChatLLM {
+    + {abstract} ensure_available() : void
+    + {abstract} generate_json(prompt) : dict
+    + {abstract} stream_generate(prompt) : AsyncIterator<String>
+  }
+  class OllamaClient {
+    - model : String
+    - decision_temperature : float
+    - answer_temperature : float
+  }
+}
+
+' ──────────── Relations : contrôleurs → services ────────────
+AuthController ..> AuthService : <<use>>
+TenderController ..> TenderService : <<use>>
+TenderController ..> FileService : <<use>>
+QueryController ..> RagPipeline : <<use>>
+ChatController ..> ConversationalQueryService : <<create>>
+Dependencies ..> AuthService : <<use>>
+Dependencies ..> Security : <<use>>
+
+' ──────────── Relations entre services ────────────
+AuthService ..> Security : <<use>>
+TenderService ..> StoragePurger : <<use>>
+FileService *-- "1" StoragePurger
+FileService ..> RagPipeline : indexe >
+StoragePurger ..> RagPipeline : purge >
+
+ConversationalQueryService --> "1" RagPipeline : recherche
+ConversationalQueryService --> "1" BaseChatLLM : décide et rédige
+ConversationalQueryService --> "1" ConversationStore
+ConversationalQueryService --> "1" TenderService : catalogue
+ConversationStore <|.. InMemoryConversationStore
+InMemoryConversationStore o-- "0..*" ConversationState
+
+' ──────────── Pipeline → fournisseurs ────────────
+RagPipeline --> "1" BaseDocumentParser
+RagPipeline --> "1" BaseVectorStoreProvider
+RagPipeline --> "1" BaseReranker
+
+BaseDocumentParser <|-- DoclingDocumentParser
+BaseVectorStoreProvider <|-- QdrantVectorStoreProvider
+BaseDenseEmbedder <|-- BgeM3DenseEmbedder
+BaseSparseEmbedder <|-- Bm25SparseEmbedder
+BaseReranker <|-- BgeCrossEncoderReranker
+BaseChatLLM <|-- OllamaClient
+
+QdrantVectorStoreProvider --> "1" BaseDenseEmbedder : vecteurs denses
+QdrantVectorStoreProvider --> "1" BaseSparseEmbedder : vecteurs creux
+@enduml

@@ -1,0 +1,99 @@
+@startuml cas_utilisation
+!pragma layout smetana
+title Procura AI — Diagramme de cas d'utilisation
+
+left to right direction
+skinparam actorStyle awesome
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam usecase {
+  BackgroundColor #EEF3FA
+  BorderColor #1E3A5F
+  ArrowColor #1E3A5F
+}
+skinparam rectangle {
+  BorderColor #1E3A5F
+}
+
+actor "Visiteur" as Visiteur
+actor "Utilisateur\nauthentifié" as Utilisateur
+actor "Modèle de langage\n(Ollama / mistral)" as LLM <<système>>
+
+Visiteur <|-- Utilisateur
+
+rectangle "Procura AI — Gestion des appels d'offres" {
+
+  package "Authentification" {
+    usecase "S'inscrire" as UC_Inscrire
+    usecase "Se connecter" as UC_Connecter
+    usecase "Se déconnecter" as UC_Deconnecter
+  }
+
+  package "Gestion des appels d'offres" {
+    usecase "Consulter la liste\ndes appels d'offres" as UC_Lister
+    usecase "Rechercher un\nappel d'offres" as UC_Filtrer
+    usecase "Consulter le détail\nd'un appel d'offres" as UC_Detail
+    usecase "Créer un\nappel d'offres" as UC_Creer
+    usecase "Modifier un appel d'offres\n(statut, commentaire)" as UC_Modifier
+    usecase "Supprimer un\nappel d'offres" as UC_Supprimer
+  }
+
+  package "Gestion des documents" {
+    usecase "Ajouter un document\n(PDF / DOCX)" as UC_Ajouter
+    usecase "Indexer le document\n(découpage + vecteurs)" as UC_Indexer
+    usecase "Télécharger\nun document" as UC_Telecharger
+    usecase "Supprimer\nun document" as UC_SupprimerDoc
+    usecase "Purger les documents\net leurs vecteurs" as UC_Purger
+  }
+
+  package "Assistant IA (RAG)" {
+    usecase "Effectuer une\nrecherche rapide" as UC_Recherche
+    usecase "Rechercher dans\nles documents indexés" as UC_RAG
+    usecase "Discuter avec\nl'assistant (chat)" as UC_Chat
+    usecase "Répondre à une question\nde clarification" as UC_Clarifier
+    usecase "Consulter les sources\nd'une réponse" as UC_Sources
+    usecase "Discuter d'un\nappel d'offres précis" as UC_ChatAO
+  }
+}
+
+' --- Visiteur (non authentifié) ---
+Visiteur --> UC_Inscrire
+Visiteur --> UC_Connecter
+
+' --- Utilisateur authentifié (hérite des cas du visiteur) ---
+Utilisateur --> UC_Deconnecter
+Utilisateur --> UC_Lister
+Utilisateur --> UC_Detail
+Utilisateur --> UC_Creer
+Utilisateur --> UC_Modifier
+Utilisateur --> UC_Supprimer
+Utilisateur --> UC_Ajouter
+Utilisateur --> UC_Telecharger
+Utilisateur --> UC_SupprimerDoc
+Utilisateur --> UC_Chat
+Utilisateur --> UC_Recherche
+
+' --- Relations entre cas d'utilisation ---
+UC_Filtrer .> UC_Lister : <<extend>>
+UC_Modifier .> UC_Detail : <<include>>
+UC_Ajouter .> UC_Indexer : <<include>>
+UC_Supprimer .> UC_Purger : <<include>>
+UC_SupprimerDoc .> UC_Purger : <<include>>
+UC_ChatAO .> UC_Chat : <<extend>>
+UC_Clarifier .> UC_Chat : <<extend>>
+UC_Sources .> UC_Chat : <<extend>>
+UC_Chat .> UC_RAG : <<include>>
+UC_Recherche .> UC_RAG : <<include>>
+
+' --- Acteur secondaire ---
+UC_Chat --> LLM
+
+legend bottom left
+  <b>Règles</b>
+  • Tous les cas de l'utilisateur authentifié exigent un jeton JWT valide
+    (en-tête Authorization: Bearer <jeton>), obtenu par « Se connecter ».
+  • « Répondre à une question de clarification » : déclenché quand la question est
+    ambiguë (plusieurs appels d'offres possibles) ; l'assistant propose des candidats cliquables.
+endlegend
+@enduml
