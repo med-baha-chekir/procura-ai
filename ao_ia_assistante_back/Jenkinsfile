@@ -1,7 +1,8 @@
 // Pipeline CI du backend Procura (FastAPI).
 // Infrastructure : ao_ia_assistante_front/ci-infra (Jenkins + SonarQube + registre, voir son README).
 // CI sur toutes les branches ; sur develop/main l'image est publiée dans le registre,
-// et develop est déployée automatiquement sur l'environnement staging (deploy/).
+// develop est déployée automatiquement sur l'environnement staging (deploy/), et main sur le
+// cluster Kubernetes de « production » (k8s/).
 //
 // Le lint et les tests tournent DANS l'image Docker du backend : mêmes dépendances qu'en
 // production (PyTorch CPU, Docling...), aucune installation Python sur l'agent Jenkins, et le
@@ -27,6 +28,7 @@ pipeline {
         RELEASE_TAG      = "${env.BRANCH_NAME}-${env.BUILD_NUMBER}".replaceAll('[^A-Za-z0-9_.-]', '-')
         BRANCH_TAG       = "${env.BRANCH_NAME}".replaceAll('[^A-Za-z0-9_.-]', '-')
         STAGING_COMPOSE  = 'deploy/docker-compose.staging.yml'
+        K8S_REGISTRY     = 'host.minikube.internal:5001'   // même registre, vu depuis le cluster minikube
     }
 
     stages {
@@ -146,6 +148,34 @@ pipeline {
                     '''
                 }
                 echo 'Backend staging : http://localhost:5050/api/docs'
+            }
+        }
+
+        stage('Deploy Kubernetes (production)') {
+            // main uniquement, et seulement si Jenkins est relié au cluster (docker-compose.k8s.yml).
+            when {
+                allOf {
+                    anyOf { branch 'main'; branch 'master' }
+                    expression { fileExists('/run/kube/config') }
+                }
+            }
+            environment { KUBECONFIG = '/run/kube/config' }
+            steps {
+                // Mise à jour progressive (le nouveau pod doit être prêt avant l'arrêt de l'ancien).
+                // Si la nouvelle version n'est jamais prête : retour automatique à la précédente.
+                sh '''
+                    kubectl -n procura set image deployment/procura-backend backend="$K8S_REGISTRY/$IMAGE:$RELEASE_TAG"
+                    kubectl -n procura annotate deployment/procura-backend --overwrite \
+                        kubernetes.io/change-cause="Jenkins $JOB_NAME #$BUILD_NUMBER ($RELEASE_TAG)"
+                    if ! kubectl -n procura rollout status deployment/procura-backend --timeout=12m; then
+                        kubectl -n procura get pods -l app=procura-backend
+                        echo "Échec du déploiement : retour à la version précédente."
+                        kubectl -n procura rollout undo deployment/procura-backend
+                        exit 1
+                    fi
+                    kubectl -n procura rollout history deployment/procura-backend | tail -5
+                '''
+                echo 'Production Kubernetes : http://localhost:30080 (API : http://localhost:30050/api/docs)'
             }
         }
     }

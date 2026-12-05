@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: procura-backend
+  namespace: procura
+  labels:
+    app: procura-backend
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5          # versions gardées pour « kubectl rollout undo »
+  selector:
+    matchLabels:
+      app: procura-backend
+  # Mise à jour sans interruption : le nouveau pod doit être prêt avant l'arrêt de l'ancien.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: procura-backend
+      annotations:
+        # Lu par Prometheus (job kubernetes-pods) : métriques HTTP sur :5000/metrics.
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "5000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: backend
+          image: host.minikube.internal:5001/procura-backend:main
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 5000
+          envFrom:
+            - configMapRef:
+                name: procura-backend-config
+            - secretRef:
+                name: procura-backend-secrets
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1536Mi
+            limits:
+              cpu: "2"
+              memory: 3Gi
+          # Démarrage : chargement des modèles IA (jusqu'à 10 min tolérées).
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 60
+          # Prêt à recevoir du trafic seulement si modèles chargés ET Qdrant joignable.
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          # Vivant = le processus répond. Volontairement pas /health : une panne de Qdrant
+          # ne doit pas faire redémarrer le backend en boucle.
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 20
+            failureThreshold: 3
+          volumeMounts:
+            - name: models-cache
+              mountPath: /root/.cache
+      volumes:
+        # Cache des modèles Hugging Face copié dans le nœud par k8s/bootstrap.sh (~7 Go).
+        - name: models-cache
+          hostPath:
+            path: /data/procura/hf-cache
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: procura-backend
+  namespace: procura
+  labels:
+    app: procura-backend
+spec:
+  type: NodePort
+  selector:
+    app: procura-backend
+  ports:
+    - name: http
+      port: 5000
+      targetPort: http
+      nodePort: 30050            # Swagger : http://localhost:30050/api/docs

@@ -15,7 +15,10 @@ RUN npm run build
 # ── Étape 2 : service des fichiers statiques ───────────────────────────────
 FROM nginx:1.27-alpine
 # Hôte:port du backend vers lequel nginx relaie /api (substitué au démarrage du conteneur).
+# (Kubernetes : nom complet du Service, ex. procura-backend.procura.svc.cluster.local:5000.)
 ENV BACKEND_UPSTREAM=backend:5000
+# Lit le serveur DNS dans /etc/resolv.conf au démarrage (Docker comme Kubernetes).
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80

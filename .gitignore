@@ -10,3 +10,6 @@ reports/
 coverage/
 dist/
 staging.env
+# Kubernetes : secrets locaux et kubeconfig généré pour Jenkins
+k8s/secrets.env
+ao_ia_assistante_front/ci-infra/kube/

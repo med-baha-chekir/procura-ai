@@ -10,3 +10,4 @@ ws-cleanup
 timestamper
 pipeline-stage-view
 pipeline-graph-view
+prometheus

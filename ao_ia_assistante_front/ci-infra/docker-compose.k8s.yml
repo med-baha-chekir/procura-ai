@@ -1,0 +1,20 @@
+# Niveau 3 (optionnel) : relie Jenkins au cluster Kubernetes local (minikube, profil « procura »).
+# À utiliser APRÈS bash k8s/bootstrap.sh (qui crée le réseau « procura » et kube/config) :
+#
+#   docker compose -f docker-compose.ci.yml -f docker-compose.k8s.yml up -d --build
+#
+# Sans ce fichier, Jenkins fonctionne normalement : l'étape de déploiement Kubernetes est ignorée.
+services:
+  jenkins:
+    volumes:
+      # kubeconfig du compte jenkins-deployer (droits limités au namespace procura).
+      - ./kube:/run/kube:ro
+    networks:
+      - ci
+      - k8s
+
+networks:
+  # Réseau Docker du nœud minikube : Jenkins y joint l'API Kubernetes (https://<ip du nœud>:8443).
+  k8s:
+    name: procura
+    external: true

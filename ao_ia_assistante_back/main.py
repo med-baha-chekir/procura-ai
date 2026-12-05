@@ -4,6 +4,7 @@ import logging
 from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
+from prometheus_fastapi_instrumentator import Instrumentator
 
 from core.config import get_settings
 from core.database import engine
@@ -88,6 +89,15 @@ app.add_middleware(
 )
 
 app.include_router(api_router)
+
+# Métriques Prometheus exposées sur /metrics (hors du préfixe /api : non relayé par le nginx du
+# frontend, donc invisible depuis le navigateur, et non soumis au JWT pour que Prometheus puisse
+# le lire). /health et /metrics eux-mêmes ne sont pas comptés, pour ne pas noyer les vraies requêtes.
+Instrumentator(
+    excluded_handlers=["/metrics", "/health"],
+    should_instrument_requests_inprogress=True,
+    inprogress_labels=True,
+).instrument(app).expose(app, include_in_schema=False)
 
 
 @app.get("/health", tags=["Health"])

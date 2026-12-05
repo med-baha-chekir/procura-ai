@@ -1,0 +1,25 @@
+# Configuration non secrète du backend. Les secrets (mots de passe, clé JWT) sont dans le
+# Secret « procura-backend-secrets », créé par k8s/bootstrap.sh à partir de k8s/secrets.env.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: procura-backend-config
+  namespace: procura
+data:
+  ENVIRONMENT: "production"
+  DEBUG: "false"
+  ALLOWED_ORIGINS: '["http://localhost:30080"]'
+  HF_HOME: "/root/.cache"
+  # Services de données : ceux de l'environnement Docker du PC, joints via host.minikube.internal.
+  POSTGRES_HOST: "host.minikube.internal"
+  POSTGRES_PORT: "5432"
+  POSTGRES_USER: "procura"
+  POSTGRES_DB: "procura_db"
+  MINIO_HOST: "host.minikube.internal"
+  MINIO_PORT: "9000"
+  MINIO_ROOT_USER: "procura_admin"
+  MINIO_PUBLIC_HOST: "localhost"
+  MINIO_PUBLIC_PORT: "9000"
+  QDRANT_HOST: "host.minikube.internal"
+  QDRANT_PORT: "6333"
+  OLLAMA_BASE_URL: "http://host.minikube.internal:11434"

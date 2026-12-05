@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: procura-frontend
+  namespace: procura
+  labels:
+    app: procura-frontend
+spec:
+  replicas: 2                      # léger (~10 Mo par pod) : montre la répartition de charge
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: procura-frontend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: procura-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: host.minikube.internal:5001/procura-frontend:main
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+          env:
+            # nginx relaie /api vers le Service du backend (nom DNS complet obligatoire pour nginx).
+            - name: BACKEND_UPSTREAM
+              value: procura-backend.procura.svc.cluster.local:5000
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: procura-frontend
+  namespace: procura
+  labels:
+    app: procura-frontend
+spec:
+  type: NodePort
+  selector:
+    app: procura-frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30080            # Application : http://localhost:30080
