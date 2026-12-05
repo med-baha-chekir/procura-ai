@@ -30,7 +30,8 @@ spec:
       containers:
         - name: backend
           image: host.minikube.internal:5001/procura-backend:main
-          imagePullPolicy: IfNotPresent
+          # Always : une étiquette mobile (main, develop) est toujours re-vérifiée dans le registre.
+          imagePullPolicy: Always
           ports:
             - name: http
               containerPort: 5000

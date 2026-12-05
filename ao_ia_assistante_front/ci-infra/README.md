@@ -31,6 +31,8 @@ entièrement en Docker et configurés par code : aucun clic d'installation dans 
 | `../Dockerfile.prod`, `../nginx/` | Image de production du frontend (build Vite + nginx, relais `/api`) |
 | `../../deploy/docker-compose.staging.yml` | Définition de l'environnement staging |
 
+> **Niveau 3** (Kubernetes + Prometheus/Grafana, déploiement de `main`) : voir [`k8s/README.md`](../../k8s/README.md).
+
 ## Ce que font les pipelines
 
 **Backend** : checkout → build de l'image Docker → flake8/mypy (non bloquants) → pytest + couverture
@@ -43,7 +45,7 @@ analyse SonarQube → Quality Gate → *Build image* (nginx) → *Publish image*
 | Branche | CI (tests + Sonar) | Image publiée | Déployée sur staging |
 |---|---|---|---|
 | `develop` | ✅ | ✅ | ✅ |
-| `main` / `master` | ✅ | ✅ | : (pas d'environnement de production) |
+| `main` / `master` | ✅ | ✅ | : → déployée sur **Kubernetes** (niveau 3) |
 | autres (fonctionnalités) | ✅ | : | : |
 
 Chaque image reçoit deux étiquettes :
